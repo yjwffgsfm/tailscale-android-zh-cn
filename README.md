@@ -1,149 +1,103 @@
-# tailscale-android汉化助手（tailscale-android-zh-cn）
+# Tailscale Android 汉化助手（@yjwffgsfm/tailscale-android-zh-cn）
 
-DSH 插件：**Tailscale Android 简体中文汉化与发布链路助手**。覆盖中文资源校验与写入、术语查询、文案复核，以及 release 变体 APK 的 GitHub Actions 发布链路配置。
+> 给维护 tailscale-android 简体中文资源的用户：把体检、查术语、补译、写入译文和配置发布链路交给模型工具，默认只出计划，不直接改你的仓库。
 
-## 安装
+它面向本地检出的 `tailscale-android` 仓库，提供只读体检、差异比对、术语查询、译文写入和 release 变体 APK 的 GitHub Actions 发布模板。插件只做本地汉化与模板写入，不代替你提交、推送或打 tag。
 
-在 DSH 的 **插件 → 添加插件** 里直接粘贴 Git 地址即可，也可选择本地目录或让 agent 用 `plugin_manager` 的 `install_bundle` 指向绝对路径：
+## 功能
 
-```
+- **资源体检**：检查占位符、必需 key、空串、XML 转义、`string-array` 条目数、MDM 限制文案覆盖和异常资源文件。
+- **文案复核**：还原拼接句、核对定稿与空格，检查术语、措辞和标点一致性；英文与中文可按缺失项逐条 diff。
+- **受控写入**：按条目写入 `values-zh-rCN/strings.xml`，默认 dry-run，`write=true` 才落盘，写前自动备份并复查 XML。
+- **发布链路助手**：生成或核对 `.github/workflows/release.yml`，只接受 `release` 变体，包含签名检查与 APK 校验门禁；模板写入默认 dry-run、可重复执行且幂等。
+- **技能随包提供**：宿主有 skills 服务时注册 `tailscale-android-zh-cn` 技能，正文取自 [使用手册](docs/playbook.md)。
+
+两个模型工具：
+
+| 工具 | 权限 | 用途 |
+| --- | --- | --- |
+| `tailscale_zh_cn` | 只读；`release-setup` 可写 workflow | `check`、`diff`、`terms`、`untranslated` 体检与查询；`release-setup` / `release-check` 配置或核对发布链路。 |
+| `tailscale_zh_cn_apply` | 写入 `values-zh-rCN/strings.xml` | 写入指定条目译文或清理备份；默认 dry-run，`write=true` 才落盘。 |
+
+## 安装与要求
+
+- 面向 DSH `0.3.x`，使用宿主的 `tools`、`cordis`、`schemastery` 服务；纯 JavaScript，无运行时依赖，无需构建或联网。
+- 在 DSH「插件 → 发现」安装 `@yjwffgsfm/tailscale-android-zh-cn`，或在「插件 → 添加插件」粘贴：
+
+```text
 https://github.com/yjwffgsfm/tailscale-android-zh-cn
 ```
 
-安装后新开会话生效。
+安装后新开会话即可看到两个工具与技能。目标 `root` 默认取当前会话工作目录，也可以显式传入你的 `tailscale-android` 检出路径。
 
-## 提供什么
+## 使用
 
-| 工具 | 权限 | 作用 |
-| --- | --- | --- |
-| `tailscale_zh_cn` | 只读 + workflow 写入 | `check` 完整体检 / `diff` 英文与中文逐条比对 / `terms` 查术语 / `untranslated` 列未译 key / `release-setup` 写入发布链路 / `release-check` 只读核对 |
-| `tailscale_zh_cn_apply` | 写入 | 往 `values-zh-rCN/strings.xml` 写译文；默认 dry-run，`write:true` 才落盘，落盘前自检并自动备份 |
+### 体检与查询
 
-`release-setup` 默认 dry-run，`write:true` 才写入 `.github/workflows/release.yml`；已存在且链路完整时保持不变（幂等）。宿主提供 skills 服务时还会注册同名技能，正文取自 `docs/playbook.md`。
-
-## 检查覆盖范围
-
-**构建期硬伤**
-
-| 项 | 说明 |
-| --- | --- |
-| 占位符 | `%s`、`%1$s`、`%.1f` 等须与英文逐位一致，否则 `lint warningsAsErrors=true` 触发 `StringFormatInvalid` |
-| 必需 key 缺失 | `requiredKeys` 里的 key 在中文目录缺失会静默回退英文（`required-key-missing`，error） |
-| 空串形态 | 定稿要求空串的 key 含空白字符会被解析成可见空档（`required-key-blank`，error） |
-| XML 字面量 | 裸 `<`、未转义 `&`、裸单引号、不合法的资源名都会破坏 XML 或使 AAPT2 失败 |
-| 良构性 | 写入后整份文件仍须是合法 XML |
-| `string-array` | 条目数须与英文一致 |
-| MDM 文案 | `app_restrictions.xml` 引用的 41 处应用限制文案须有中文覆盖 |
-| 资源目录 | `res/values-*/` 下出现非 `.xml` 文件（如旧备份）会被 AAPT2 判错 |
-
-**发布链路红线**（`lib/release.js`）
-
-| 代码 | 含义 |
-| --- | --- |
-| `debug-variant-build` | 构建命令是 `tailscale-debug.apk` / `assembleDebug`：会带出仅 debug 可见的 MDM 菜单与 `DebugPolicies` 策略覆盖 |
-| `not-release-variant` | 没有 `assembleRelease` |
-| `forbidden-build-command` | 出现 `zip -d` / `jarsigner`（构建后重签会丢失证书声明）或 `bundleRelease`（产出 `.aab`，不能直接安装） |
-| `no-signature-gate` | 缺 `apksigner verify` 门禁 |
-| `tag-not-triggered` | push 触发器只有 `branches:`，推 tag 不会触发构建 |
-| `no-contents-write` | 缺 `permissions.contents: write`，创建 Release 会被 403 拒绝 |
-
-**文案质量**
-
-| 检查 | 说明 |
-| --- | --- |
-| 拼接句还原 | 按 `data/rules.json` 的 `concatenated` 还原界面上实际显示的整句 |
-| 定稿对齐 | 拼接结果与 `concatenated[].rendered` 逐字比对，不符即 error |
-| 空格形态 | 拼接段首尾空格、`&#160;` 与普通空格混用 |
-| 术语 / 措辞 / 标点 | 术语回潮、半角括号、「点击」与「点按」不一致等 |
-
-只报 `warn` 的字面量 `>`：上游 `Machines > Add device` 本身如此，可正常构建。
-
-## 用法
-
-```
+```text
 tailscale_zh_cn action=check
-tailscale_zh_cn action=check tag=v1.0.0        # 同时模拟该 tag 能否触发构建
+tailscale_zh_cn action=check tag=v1.0.0
 tailscale_zh_cn action=diff only=missing
 tailscale_zh_cn action=terms term="exit node"
+tailscale_zh_cn action=untranslated root="D:\src\tailscale-android"
+```
+
+`check` 只报告问题，不改文件；传 `tag` 时同时模拟该版本标签能否触发发布构建。`diff only=missing` 只看缺失译文。具体规则与代码含义由 `data/glossary.json`、`data/rules.json` 维护，本 README 不逐条复述。
+
+### 写入译文
+
+```text
 tailscale_zh_cn_apply action=apply entries=[{name:"log_in", value:"登录"}]
-tailscale_zh_cn_apply action=apply entries=[...] write=true
+tailscale_zh_cn_apply action=apply entries=[{name:"log_in", value:"登录"}] write=true root="D:\src\tailscale-android"
 ```
 
-发版链路：
+第一次不带 `write=true` 只返回计划。确认后带 `write=true` 写入 `android/src/main/res/values-zh-rCN/strings.xml`；写入前按规则校验，写入后仍是合法 XML。备份在目标仓库根 `.zh-cn-backup/`，`keepBackups` 默认保留最近 3 份，设为 `0` 清空；资源目录里的旧 `.bak-*` 会被清理。
 
+### 配置发布链路
+
+```text
+tailscale_zh_cn action=release-check root="D:\src\tailscale-android"
+tailscale_zh_cn action=release-setup root="D:\src\tailscale-android"
+tailscale_zh_cn action=release-setup root="D:\src\tailscale-android" write=true
 ```
-tailscale_zh_cn action=release-setup            # 只出计划
-tailscale_zh_cn action=release-setup write=true # 写入 release.yml
-tailscale_zh_cn action=release-check            # 只读核对
-```
 
-根目录默认取当前会话工作目录，可用 `root` 参数指定真实 `tailscale-android` 检出。
+模板链路：`v*` 标签触发或手动触发 → Makefile 生成依赖 → `./gradlew --no-daemon assembleRelease` → `apksigner verify` 门禁 → 上传 APK 与 SHA-256 到 GitHub Release。`release-check` 只读列出缺口；`release-setup` 默认只给计划，已有完整链路时不重写。
 
-## 安全边界
+## 配置
 
-- 只写 `android/src/main/res/values-zh-rCN/strings.xml`；英文 `values/strings.xml` 一律拒写。
-- 写入条目的 `name` 必须匹配 `^[A-Za-z_][A-Za-z0-9_.]*$`，译文拒绝控制字符，防止 XML 注入与损坏。
-- 目标或资源目录是符号链接时拒绝写入；`release-setup` 同样拒绝通过符号链接覆盖 workflow。
-- 备份写到仓库根 `.zh-cn-backup/`，不落在 `res/` 内；资源目录里的残留 `.bak-*` 无条件清理，备份目录按 `keepBackups` 保留最近若干份（默认 3，0 为全清）。
-- `release-setup` 只写 `.github/workflows/release.yml`，改前备份，幂等。
-- 发布模板的签名密钥仅注入构建步骤，不写入 `GITHUB_ENV`；checkout 不保留凭据；所有第三方 Action 固定到完整提交 SHA。
+| 配置 | 默认 | 说明 |
+| --- | --- | --- |
+| `registerSkill` | `true` | 宿主提供 skills 服务时是否注册同名汉化技能。 |
 
-## 发布模板说明
+发布构建需要 Android 签名材料时，在你的 GitHub 仓库配置 Actions Secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。未配置 keystore 时模板回退到 AGP debug 签名，只能侧载，不能覆盖官方版本；正式发布应配置自己的 release 签名。
 
-`templates/release.yml` 的链路：`v*` tag push 或手动触发 → Makefile 生成依赖 → `./gradlew --no-daemon assembleRelease` → `apksigner verify` 门禁 → 上传 APK 与 SHA-256 到 GitHub Release。
+## 数据与安全边界
 
-- 构建必须走 `assembleRelease`；`debug` 包会多出 MDM 菜单并让 debug 策略覆盖真实 MDM 策略。
-- 签名由 AGP `signingConfig` 完成；构建后 `zip -d` + `jarsigner` 重签会破坏证书链。
-- 可选仓库密钥：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。未配置 keystore 时回落 AGP debug 签名，可侧载但不能覆盖官方版本。
-- 只上传附件，不自动生成或覆盖 Release 标题与正文。
+- **只改中文资源**：写入目标固定为 `android/src/main/res/values-zh-rCN/strings.xml`，英文 `values/strings.xml` 和其他源文件一律拒写；`release-setup` 只写 `.github/workflows/release.yml`。
+- **输入校验**：资源名必须匹配 `^[A-Za-z_][A-Za-z0-9_.]*$`，译文拒绝控制字符，写入前检查并在写入后重新解析，防止 XML 注入或损坏。
+- **不跟符号链接**：目标或资源目录是符号链接时拒绝写入；发布模板也不能通过符号链接覆盖 workflow。
+- **备份可恢复**：资源写入前把原文件备份到仓库根 `.zh-cn-backup/`，不在资源目录留非 XML 文件；`keepBackups` 控制保留份数。`release-setup` 改前备份已有 workflow，重复执行保持幂等。
+- **发布红线**：交付物必须是 release 变体；debug 包会带出仅调试可见的 MDM 菜单，并用 `DebugPolicies` 覆盖真实 MDM 策略。构建后不要 `zip -d` + `jarsigner` 重签，否则会破坏证书声明。模板只用 `assembleRelease`，不生成 `.aab`，不自动覆盖 Release 标题或正文。
+- **凭据与供应链**：签名密钥仅注入构建步骤，不写进 `GITHUB_ENV`；checkout 不保留凭据；模板里的第三方 Actions 固定到完整提交 SHA。插件本身不读取 Android 签名密钥、不执行 git 操作，也不上传你的译文。
 
-## 测试
+各检查项与发布错误的完整说明见 [汉化与发布手册](docs/playbook.md)。
 
-```
+## 已知限制
+
+- 插件做静态体检和模板配置，不编译 APK、不代跑 Gradle、不推送代码，也不自动打标签或创建 Release；实际构建由 GitHub Actions 完成。
+- 体检规则依赖内置 fixture 和规则库；上游资源新增、措辞变化或 Android 构建行为改变后需更新规则并重跑测试。
+- `release-setup` 只管理标准发布模板；如果你的仓库有自定义签名、渠道或额外构建步骤，应先审阅计划再合并。
+- 未配置 release keystore 时只能得到 debug 签名的 release 变体，适合侧载验证，不适合正式分发。
+- 本机测试使用包内自包含 fixture，不连接真机；最终 APK 的安装、MDM 行为与签名链仍需在发布环境验证。
+
+## 开发与测试
+
+```sh
 node test/all.mjs
 ```
 
-套件默认读取仓库内自包含 fixture `test/fixtures/android`（取自上游 BSD-3-Clause 授权资源，许可见该目录 `LICENSE`），不依赖本机其他仓库；设置 `TSZH_REPO` 可改为对真实检出执行同样的检查。`selftest`、`negative`、`apply-guard`、`whitespace-report` 只在临时副本上改写，不改 fixture 或真实检出。
+测试套件共 11 组，覆盖 XML 与文案规则、写入闸门、备份与恢复、发布模板红线和幂等性、技能注册、规则热加载及自包含资源一致性；默认只读 `test/fixtures/android`，需要针对真实检出时设置 `TSZH_REPO`。fixture 取自上游 BSD-3-Clause 授权资源，许可见 `test/fixtures/android/LICENSE`。规则数据是唯一事实来源，修改后跑同一命令即可验证。
 
-| 套件 | 覆盖 |
-| --- | --- |
-| `selftest.mjs` | 工具契约 / fixture 体检 / dry-run / 写盘 / 备份 |
-| `harness.mjs` | 构建期风险与误报回归 |
-| `review.mjs` | 文案复核正反例（含拼接句定稿对齐） |
-| `negative.mjs` | 故意改坏占位符、空格、必需 key、XML 等，验证全部能抓到 |
-| `apply-guard.mjs` | 写入闸门、XML 注入防护、备份裁剪 |
-| `ci.mjs` | CI 触发链路（tag 触发、debug 变体、产物出口） |
-| `release.mjs` | 发布模板红线、create/noop/overwrite、幂等与备份 |
-| `ssot.mjs` | 文档不复述 `rules.json` / `glossary.json` 的可执行清单 |
-| `audit-exports.mjs` | 静态分析无未使用导出 |
-| `whitespace-report.mjs` | 核对首尾空白敏感清单与 fixture 英文资源一致 |
-| `rule-reload.mjs` | 改 `rules.json` 无需重启即生效 |
+## 文档与反馈
 
-demo：`node test/demo-concat-fail.mjs` 演示把定稿改坏后 `check` 如何报错。
-
-## 目录
-
-```
-index.js               插件入口（注册工具与技能）
-cordis.patch.yml       Loader 挂载行
-lib/xml.js             资源 XML 解析、转义/反转义、占位符提取
-lib/rules.js           术语与规则加载（按 mtime 热加载）
-lib/check.js           体检与文案复核汇总
-lib/review.js          文案复核规则
-lib/harness.js         构建期风险检查
-lib/ci.js              CI 触发与构建变体分析
-lib/diff.js            英文/中文逐条比对
-lib/apply.js           资源写入、备份与清理
-lib/resources.js       包内资源读取（按 mtime 失效）
-lib/release.js         发布链路模板写入与核对
-lib/tool-check.js      只读工具定义
-lib/tool-apply.js      写入工具定义
-templates/release.yml  发布 workflow 模板
-data/                  术语表与规则（可执行事实的唯一来源）
-docs/playbook.md       汉化手册与技能正文
-docs/adr/              设计决策记录
-locale/                插件页显示名称与说明
-test/                  自测试与 fixture
-```
-
-文档只解释判定方式与原因，具体清单以 `data/glossary.json` 与 `data/rules.json` 为准，由 `test/ssot.mjs` 守护一致性。
+使用手册见 [docs/playbook.md](docs/playbook.md)，关键取舍见 [docs/adr/](docs/adr/)。问题反馈：[GitHub Issues](https://github.com/yjwffgsfm/tailscale-android-zh-cn/issues)。

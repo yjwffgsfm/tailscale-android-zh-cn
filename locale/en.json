@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "tailscale-android汉化助手",
-    "description": "Tailscale Android 简体中文汉化与校验助手，提供术语查询、文案复核、资源写入和 release 发布链路配置。"
+    "title": "Tailscale Android localization assistant",
+    "description": "Audits, reviews and writes Simplified Chinese resources for tailscale-android, and configures a GitHub Actions release pipeline for release-variant APKs. Writes are planned first by default."
   }
 }
